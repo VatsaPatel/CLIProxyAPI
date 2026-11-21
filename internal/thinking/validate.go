@@ -67,7 +67,7 @@ func ValidateConfig(config ThinkingConfig, modelInfo *registry.ModelInfo, fromFo
 	modelFamilyMismatch := false
 	if modelInfo != nil {
 		modelType := strings.ToLower(strings.TrimSpace(modelInfo.Type))
-		if modelType != "" {
+		if isKnownProviderFamily(modelType) {
 			if (fromFormat != "" && !isSameProviderFamily(fromFormat, modelType)) ||
 				(toFormat != "" && !isSameProviderFamily(toFormat, modelType)) {
 				modelFamilyMismatch = true
@@ -166,33 +166,40 @@ func ValidateConfig(config ThinkingConfig, modelInfo *registry.ModelInfo, fromFo
 		}
 	}
 
-	// A level-only model without zero/none support is always on. Preserve the
-	// caller's intent as the lowest supported effort instead of emitting a
-	// provider-specific disabled form that the model rejects.
-	cannotDisableLevelModel := !support.ZeroAllowed && !isLevelSupported(string(LevelNone), support.Levels)
-	if config.Mode == ModeNone && len(support.Levels) > 0 && cannotDisableLevelModel {
-		config.Mode = ModeLevel
-		config.Level = ThinkingLevel(support.Levels[0])
-		config.Budget = 0
-	}
-
 	if config.Mode == ModeNone && toFormat == "claude" {
-		// Claude supports explicit disable via thinking.type="disabled".
-		// Keep Budget=0 so applier can omit budget_tokens.
-		config.Budget = 0
-		config.Level = ""
+		if !support.ZeroAllowed {
+			if lowest, ok := lowestSupportedLevel(support.Levels); ok {
+				// Adaptive-only Claude models (for example claude-opus-5-5, claude-fable-5,
+				// and claude-fable-5-1) reject thinking.type="disabled". Like other models
+				// that cannot be disabled, fall back to the lowest supported level.
+				config.Mode = ModeLevel
+				config.Budget = 0
+				config.Level = lowest
+			} else {
+				config.Budget = 0
+				config.Level = ""
+			}
+		} else {
+			// Claude supports explicit disable via thinking.type="disabled" (or the
+			// model's DisableType). Keep Budget=0 so applier can omit budget_tokens.
+			config.Budget = 0
+			config.Level = ""
+		}
 	} else {
 		switch config.Mode {
 		case ModeBudget, ModeAuto, ModeNone:
 			config.Budget = clampBudget(config.Budget, modelInfo, toFormat)
 		}
 
-		// ModeNone for a budget-capable model that cannot be disabled falls back
-		// to the lowest supported level after budget clamping.
-		if config.Mode == ModeNone && len(support.Levels) > 0 && config.Budget > 0 {
-			config.Mode = ModeLevel
-			config.Level = ThinkingLevel(support.Levels[0])
-			config.Budget = 0
+		// ModeNone for a model that cannot be disabled falls back to the lowest
+		// supported level. Budget-capable models reach this path with Budget > 0;
+		// level-only models need the capability flags checked explicitly because
+		// their Min/Max range is zero.
+		cannotDisableLevelModel := !support.ZeroAllowed && !isLevelSupported(string(LevelNone), support.Levels)
+		if config.Mode == ModeNone && len(support.Levels) > 0 && (config.Budget > 0 || cannotDisableLevelModel) {
+			if lowest, ok := lowestSupportedLevel(support.Levels); ok {
+				config.Level = lowest
+			}
 		}
 	}
 
@@ -247,6 +254,23 @@ func convertAutoToMidRange(config ThinkingConfig, support *registry.ThinkingSupp
 
 // standardLevelOrder defines the canonical ordering of thinking levels from lowest to highest.
 var standardLevelOrder = []ThinkingLevel{LevelMinimal, LevelLow, LevelMedium, LevelHigh, LevelXHigh, LevelMax}
+
+// lowestSupportedLevel returns the lowest canonical effort level in supported,
+// ignoring mode markers such as "none" and "auto".
+func lowestSupportedLevel(supported []string) (ThinkingLevel, bool) {
+	bestIdx := -1
+	for _, s := range supported {
+		if idx := levelIndex(strings.TrimSpace(s)); idx != -1 {
+			if bestIdx == -1 || idx < bestIdx {
+				bestIdx = idx
+			}
+		}
+	}
+	if bestIdx >= 0 {
+		return standardLevelOrder[bestIdx], true
+	}
+	return "", false
+}
 
 // clampLevel clamps the given level to the nearest supported level.
 // On tie, prefers the lower level.
@@ -393,6 +417,15 @@ func isGeminiFamily(provider string) bool {
 func isOpenAIFamily(provider string) bool {
 	switch provider {
 	case "openai", "openai-response", "codex":
+		return true
+	default:
+		return false
+	}
+}
+
+func isKnownProviderFamily(provider string) bool {
+	switch provider {
+	case "gemini", "antigravity", "claude", "openai", "openai-response", "codex", "kimi", "kimi-ai", "kimi.ai", "kimi.com", "xai", "interactions", "devin":
 		return true
 	default:
 		return false

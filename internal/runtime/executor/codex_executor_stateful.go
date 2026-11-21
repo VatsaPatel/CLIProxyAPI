@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/MoeForge/moego/ojson"
 	internalcache "github.com/router-for-me/CLIProxyAPI/v8/internal/cache"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
-	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
 
@@ -38,7 +38,7 @@ func codexResponseStateScopeFromRequest(ctx context.Context, auth *cliproxyauth.
 	if !codexStatefulResponsesEnabled(auth) || !sourceFormatEqual(from, sdktranslator.FormatClaude) {
 		return codexResponseStateScope{}
 	}
-	modelName := strings.TrimSpace(gjson.GetBytes(body, "model").String())
+	modelName := strings.TrimSpace(ojson.GetBytes(body, "model").String())
 	if modelName == "" {
 		modelName = thinking.ParseSuffix(req.Model).ModelName
 	}
@@ -63,7 +63,7 @@ func prepareCodexStatefulRequest(ctx context.Context, auth *cliproxyauth.Auth, f
 		return body, scope, false
 	}
 
-	input := gjson.GetBytes(body, "input")
+	input := ojson.GetBytes(body, "input")
 	if !input.IsArray() {
 		internalcache.DeleteCodexResponseState(scope.authID, scope.modelName, scope.sessionKey)
 		return body, scope, false
@@ -89,7 +89,7 @@ func prepareCodexStatefulRequest(ctx context.Context, auth *cliproxyauth.Auth, f
 	return updated, scope, true
 }
 
-func codexResponseStateAnchorIndex(inputItems []gjson.Result, state internalcache.CodexResponseState) int {
+func codexResponseStateAnchorIndex(inputItems []ojson.Result, state internalcache.CodexResponseState) int {
 	anchor := -1
 	if fingerprint := strings.TrimSpace(state.AssistantFingerprint); fingerprint != "" {
 		for index := len(inputItems) - 1; index >= 0; index-- {
@@ -130,7 +130,7 @@ func cacheCodexResponseStateFromCompleted(scope codexResponseStateScope, complet
 	if !scope.valid() {
 		return
 	}
-	response := gjson.GetBytes(completedData, "response")
+	response := ojson.GetBytes(completedData, "response")
 	responseID := strings.TrimSpace(response.Get("id").String())
 	output := response.Get("output")
 	if responseID == "" || !output.IsArray() {
