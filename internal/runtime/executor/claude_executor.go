@@ -149,6 +149,12 @@ func sanitizeClaudeMessagesForClaudeUpstreamDoc(doc *ojson.Doc, targetModel stri
 				}
 				continue
 			}
+			if partType == "redacted_thinking" && strings.HasPrefix(part.Get("data").String(), sigcompat.ProxyReasoningStatePrefix) {
+				report.DroppedBlocks++
+				droppedParts = append(droppedParts, j)
+				modified = true
+				continue
+			}
 			if partType != "thinking" {
 				continue
 			}

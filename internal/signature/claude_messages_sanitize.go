@@ -26,6 +26,10 @@ type ClaudeMessagesSignatureSanitizeOptions struct {
 // plain text block (this sanitizer).
 const CodexCommentarySignatureMarker = "cpa:commentary:v1"
 
+// ProxyReasoningStatePrefix marks redacted_thinking data that carries another provider's
+// reasoning signatures for this proxy to replay; it must never reach Anthropic.
+const ProxyReasoningStatePrefix = "cliproxy-reasoning-v1:"
+
 // IsCodexCommentarySignatureMarker reports whether rawSignature is exactly the
 // internal commentary marker, ignoring surrounding whitespace. The marker is a
 // plain, forgeable literal rather than a credential; it only distinguishes

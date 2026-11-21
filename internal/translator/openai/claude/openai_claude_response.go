@@ -78,6 +78,7 @@ type ConvertOpenAIResponseToAnthropicParams struct {
 	// are not re-parsed on every chunk.
 	StreamResolved  bool
 	StreamRequested bool
+	ReasoningState  openAIReasoningState
 }
 
 // InterleavedContentChunk stores a buffered chunk of text or thinking arriving while a tool call is open
@@ -251,6 +252,7 @@ func convertOpenAIStreamingChunkToAnthropic(rawJSON []byte, param *ConvertOpenAI
 		for _, reasoningText := range collectOpenAIObjectReasoningTexts(delta) {
 			emitStreamingThinkingDelta(param, reasoningText, &results)
 		}
+		param.ReasoningState.capture(delta)
 
 		// Handle content delta
 		if content := delta.Get("content"); content.Exists() {
@@ -913,7 +915,24 @@ func finalizeOpenAIAnthropicContentBlocks(param *ConvertOpenAIResponseToAnthropi
 		param.ContentBlocksStopped = true
 
 		emitBufferedInterleavedContent(param, results)
+		emitReasoningStateBlock(param, results)
 	}
+}
+
+// Signatures only matter for tool-call turns; text-only turns end without the extra block.
+func emitReasoningStateBlock(param *ConvertOpenAIResponseToAnthropicParams, results *[][]byte) {
+	if !param.SawToolCall || param.ReasoningState.empty() {
+		return
+	}
+	index := param.NextContentBlockIndex
+	param.NextContentBlockIndex++
+	startDoc := ojson.NewDocString(`{"type":"content_block_start","index":0,"content_block":{"type":"redacted_thinking","data":""}}`)
+	_ = startDoc.Set("index", index)
+	_ = startDoc.Set("content_block.data", param.ReasoningState.redactedThinkingData())
+	*results = append(*results, translatorcommon.AppendSSEEventBytes(nil, "content_block_start", startDoc.Bytes(), 2))
+	stopDoc := ojson.NewDocString(`{"type":"content_block_stop","index":0}`)
+	_ = stopDoc.Set("index", index)
+	*results = append(*results, translatorcommon.AppendSSEEventBytes(nil, "content_block_stop", stopDoc.Bytes(), 2))
 }
 
 func emitAnthropicMessageDelta(param *ConvertOpenAIResponseToAnthropicParams, results *[][]byte, inputTokens, outputTokens, cachedTokens, cacheWriteTokens int64) {

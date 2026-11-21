@@ -203,6 +203,7 @@ func convertClaudeRequestToOpenAI(modelName string, inputRawJSON []byte, stream 
 
 				contentItems := make([][]byte, 0)
 				var reasoningParts []string // Accumulate thinking text for reasoning_content
+				var reasoningState []ojson.Result
 				var toolCalls []interface{}
 				toolResults := make([][]byte, 0)       // Collect tool_result messages to emit after the main message
 				relayedToolImages := make([][]byte, 0) // Images pulled out of tool_result content for user-message relay
@@ -226,7 +227,12 @@ func convertClaudeRequestToOpenAI(modelName string, inputRawJSON []byte, stream 
 						// Ignore thinking in user/system roles (AC4)
 
 					case "redacted_thinking":
-						// Explicitly ignore redacted_thinking - never map to reasoning_content (AC2)
+						// Never map redacted_thinking to reasoning_content (AC2); only replay state this proxy stored.
+						if role == "assistant" {
+							if state, ok := decodeReasoningState(part.Get("data").String()); ok {
+								reasoningState = append(reasoningState, state)
+							}
+						}
 
 					case "text", "image", "document", "container_upload":
 						var onDrop func(string)
@@ -352,6 +358,7 @@ func convertClaudeRequestToOpenAI(modelName string, inputRawJSON []byte, stream 
 						// Add tool_calls if present (in same message as content)
 						if hasToolCalls {
 							_ = msgDoc.Set("tool_calls", toolCalls)
+							applyReasoningState(msgDoc, reasoningState)
 						}
 
 						messageItems = append(messageItems, msgDoc.Bytes())
