@@ -1676,3 +1676,69 @@ func TestOpenAICompatExecutor_ResponsesCompactionTriggerAndReplay_Issue7248(t *t
 	}
 	assertStatusErr(t, errIncStream, http.StatusBadGateway)
 }
+
+func TestOpenAICompatExecutorClaudeStreamFailsOnEmptyFinish(t *testing.T) {
+	const reasoning = `data: {"id":"gen_1","object":"chat.completion.chunk","model":"google/gemini-4-neon","choices":[{"index":0,"delta":{"role":"assistant","content":"","reasoning":"Planning a large edit"},"finish_reason":null}]}` + "\n\n"
+	cases := []struct {
+		name    string
+		finish  string
+		wantErr bool
+	}{
+		{name: "empty_stop_is_retryable_error", finish: `"stop","native_finish_reason":"MALFORMED_FUNCTION_CALL"`, wantErr: true},
+		{name: "length_stays_max_tokens_stop", finish: `"length"`, wantErr: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte(reasoning))
+				_, _ = w.Write([]byte(`data: {"id":"gen_1","object":"chat.completion.chunk","model":"google/gemini-4-neon","choices":[{"index":0,"delta":{"content":""},"finish_reason":` + tc.finish + `}]}` + "\n\n"))
+				_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			}))
+			defer server.Close()
+
+			executor := NewOpenAICompatExecutor("openai-compatibility", &config.Config{})
+			auth := &cliproxyauth.Auth{Attributes: map[string]string{"base_url": server.URL + "/v1", "api_key": "test"}}
+			request := []byte(`{"model":"gemini-4-neon","max_tokens":1024,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+			result, err := executor.ExecuteStream(context.Background(), auth, cliproxyexecutor.Request{Model: "gemini-4-neon", Payload: request}, cliproxyexecutor.Options{
+				SourceFormat:    sdktranslator.FormatClaude,
+				ResponseFormat:  sdktranslator.FormatClaude,
+				OriginalRequest: request,
+				Stream:          true,
+			})
+			if err != nil {
+				t.Fatalf("ExecuteStream error: %v", err)
+			}
+			var streamed strings.Builder
+			var streamErr error
+			for chunk := range result.Chunks {
+				streamed.Write(chunk.Payload)
+				if chunk.Err != nil {
+					streamErr = chunk.Err
+				}
+			}
+			if !tc.wantErr {
+				if streamErr != nil {
+					t.Fatalf("stream error = %v, want a normal max_tokens stop", streamErr)
+				}
+				if !strings.Contains(streamed.String(), `"stop_reason":"max_tokens"`) {
+					t.Fatalf("stream = %q, want stop_reason max_tokens", streamed.String())
+				}
+				return
+			}
+			if streamErr == nil {
+				t.Fatalf("empty upstream turn completed silently: %q", streamed.String())
+			}
+			if !strings.Contains(streamErr.Error(), "empty response") || !strings.Contains(streamErr.Error(), "MALFORMED_FUNCTION_CALL") {
+				t.Fatalf("stream error = %v, want empty-response error naming the native reason", streamErr)
+			}
+			if strings.Contains(streamed.String(), "message_stop") {
+				t.Fatalf("empty turn was finalized: %q", streamed.String())
+			}
+			truncated, ok := streamErr.(cliproxyexecutor.StreamTruncatedError)
+			if !ok || !truncated.IsStreamTruncated() {
+				t.Fatalf("stream error = %T, want a truncated (no cooldown) error", streamErr)
+			}
+		})
+	}
+}

@@ -504,6 +504,8 @@ func (e *OpenAICompatExecutor) executeStreamWithCredentials(ctx context.Context,
 		var streamUsage helps.StreamUsageBuffer
 		var seenDone bool
 		var sawFinishReason bool
+		var sawVisibleOutput bool
+		guardEmptyFinish := responseFormat == sdktranslator.FormatClaude || responseFormat == sdktranslator.FormatOpenAIResponse
 		var streamFailed bool
 		var streamAborted bool
 		var upstreamEvent string
@@ -564,6 +566,14 @@ func (e *OpenAICompatExecutor) executeStreamWithCredentials(ctx context.Context,
 				}
 				if !sawFinishReason && openAICompatChunkHasFinishReason(dataPayload) {
 					sawFinishReason = true
+				}
+				if guardEmptyFinish && !sawVisibleOutput {
+					if openAICompatChunkHasVisibleOutput(dataPayload) {
+						sawVisibleOutput = true
+					} else if streamErr, empty := openAICompatEmptyFinishError(dataPayload); empty {
+						publishStreamError(streamErr, false)
+						return true
+					}
 				}
 			}
 
@@ -1244,6 +1254,42 @@ func openAICompatChunkHasFinishReason(payload []byte) bool {
 		}
 	}
 	return false
+}
+
+func openAICompatChunkHasVisibleOutput(payload []byte) bool {
+	for _, choice := range ojson.GetBytesNoCopy(payload, "choices").Array() {
+		for _, path := range []string{"delta.content", "delta.refusal", "message.content"} {
+			if value := choice.Get(path); value.Exists() && value.Type != ojson.Null && strings.TrimSpace(value.String()) != "" {
+				return true
+			}
+		}
+		if calls := choice.Get("delta.tool_calls"); calls.Exists() && len(calls.Array()) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Gemini via OpenRouter can finish a turn with neither text nor a tool call (for example
+// MALFORMED_FUNCTION_CALL). Claude and Responses clients then sit on an empty turn, so the
+// stream fails as a retryable error instead. A length finish stays a normal max-tokens stop.
+func openAICompatEmptyFinishError(payload []byte) (statusErr, bool) {
+	for _, choice := range ojson.GetBytesNoCopy(payload, "choices").Array() {
+		reason := choice.Get("finish_reason")
+		if !reason.Exists() || reason.Type == ojson.Null || strings.TrimSpace(reason.String()) == "" {
+			continue
+		}
+		finish := strings.TrimSpace(reason.String())
+		if finish == "length" || finish == "tool_calls" || finish == "content_filter" {
+			return statusErr{}, false
+		}
+		msg := "upstream model returned an empty response (finish_reason=" + finish
+		if native := strings.TrimSpace(choice.Get("native_finish_reason").String()); native != "" && native != finish {
+			msg += ", native_finish_reason=" + native
+		}
+		return statusErr{code: http.StatusBadGateway, msg: msg + ")", streamTruncated: true}, true
+	}
+	return statusErr{}, false
 }
 
 func openAICompatStreamDataError(payload []byte, eventName string) (statusErr, bool) {
