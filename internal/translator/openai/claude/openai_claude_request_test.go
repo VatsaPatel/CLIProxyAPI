@@ -236,6 +236,9 @@ func TestConvertClaudeRequestToOpenAI_ThinkingToReasoningContent(t *testing.T) {
 			if tt.wantHasContent && tt.wantContentText != "" {
 				// Find text content
 				var foundText string
+				if content.Type == ojson.String {
+					foundText = content.String()
+				}
 				content.ForEach(func(_, v ojson.Result) bool {
 					if v.Get("type").String() == "text" {
 						foundText = v.Get("text").String()
@@ -308,7 +311,7 @@ func TestConvertClaudeRequestToOpenAI_SignedThinkingCompatibility(t *testing.T) 
 			if gotReasoningContent != tt.wantReasoningContent {
 				t.Fatalf("reasoning_content = %q, want %q. Output: %s", gotReasoningContent, tt.wantReasoningContent, string(result))
 			}
-			if got := assistantMsg.Get("content.0.text").String(); got != "visible answer" {
+			if got := assistantMsg.Get("content").String(); got != "visible answer" {
 				t.Fatalf("visible content = %q, want visible answer. Output: %s", got, string(result))
 			}
 		})
@@ -1011,11 +1014,8 @@ func TestConvertClaudeRequestToOpenAI_AssistantTextToolUseTextOrder(t *testing.T
 	}
 
 	// Content should have both pre and post text
-	if got := assistantMsg.Get("content.0.text").String(); got != "pre" {
-		t.Fatalf("Expected content[0] text %q, got %q", "pre", got)
-	}
-	if got := assistantMsg.Get("content.1.text").String(); got != "post" {
-		t.Fatalf("Expected content[1] text %q, got %q", "post", got)
+	if got := assistantMsg.Get("content").String(); got != "pre\n\npost" {
+		t.Fatalf("Expected content %q, got %q", "pre\n\npost", got)
 	}
 }
 
@@ -1051,11 +1051,8 @@ func TestConvertClaudeRequestToOpenAI_AssistantThinkingToolUseThinkingSplit(t *t
 	}
 
 	// Should have content with both pre and post
-	if got := assistantMsg.Get("content.0.text").String(); got != "pre" {
-		t.Fatalf("Expected content[0] text %q, got %q", "pre", got)
-	}
-	if got := assistantMsg.Get("content.1.text").String(); got != "post" {
-		t.Fatalf("Expected content[1] text %q, got %q", "post", got)
+	if got := assistantMsg.Get("content").String(); got != "pre\n\npost" {
+		t.Fatalf("Expected content %q, got %q", "pre\n\npost", got)
 	}
 
 	// Should have tool_calls
@@ -2232,4 +2229,23 @@ func TestConvertClaudeRequestToOpenAI_ToolResultDocumentRelayedAsFilePart(t *tes
 			t.Fatalf("relayed image = %q, want data URL", gotImg)
 		}
 	})
+}
+
+// GitHub Copilot's Gemini models ignore assistant content sent as an array of parts, so a text
+// reply must go upstream as a plain string or the model never sees what it said before.
+func TestConvertClaudeRequestToOpenAI_AssistantTextIsString(t *testing.T) {
+	inputJSON := `{
+		"model": "gemini-4-neon",
+		"messages": [
+			{"role": "user", "content": [{"type": "text", "text": "q1"}]},
+			{"role": "assistant", "content": [{"type": "text", "text": "a1"}]},
+			{"role": "user", "content": [{"type": "text", "text": "q2"}]}
+		]
+	}`
+
+	result, _ := ConvertClaudeRequestToOpenAI("gemini-4-neon", []byte(inputJSON), false)
+	content := ojson.GetBytesNoCopy(result, "messages.1.content")
+	if content.Type != ojson.String || content.String() != "a1" {
+		t.Fatalf("assistant content = %s, want the string \"a1\"", content.Raw)
+	}
 }

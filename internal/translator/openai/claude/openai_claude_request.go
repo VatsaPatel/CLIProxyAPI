@@ -337,8 +337,10 @@ func convertClaudeRequestToOpenAI(modelName string, inputRawJSON []byte, stream 
 					if hasContent || hasReasoning || hasToolCalls {
 						msgDoc := ojson.NewDocString(`{"role":"assistant"}`)
 
-						// Add content (as array if we have items, empty string if reasoning-only)
-						if hasContent {
+						// Add content (a string when it is all text, an array otherwise, empty string if reasoning-only)
+						if text, ok := assistantTextOnlyContent(contentItems); ok {
+							_ = msgDoc.Set("content", text)
+						} else if hasContent {
 							_ = msgDoc.SetRawBytes("content", translatorcommon.JoinRawArray(contentItems))
 						} else {
 							// Ensure content field exists for OpenAI compatibility
@@ -886,4 +888,25 @@ func convertClaudeToolResultContent(content ojson.Result) (string, [][]byte) {
 	}
 
 	return content.Raw, nil
+}
+
+// assistantTextOnlyContent joins all-text assistant content into one string. GitHub Copilot's
+// Gemini models drop assistant content sent as an array of parts, so the model never saw its own
+// earlier replies and answered every past question again on each follow-up.
+func assistantTextOnlyContent(items [][]byte) (string, bool) {
+	if len(items) == 0 {
+		return "", false
+	}
+	var b strings.Builder
+	for _, item := range items {
+		part := ojson.ParseBytes(item)
+		if part.Get("type").String() != "text" {
+			return "", false
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(part.Get("text").String())
+	}
+	return b.String(), true
 }
