@@ -42,18 +42,19 @@ func (*codexTokenSchemaHooks) NormalizeResponseAfter(context.Context, sdktransla
 
 func TestCodexExecutorCountTokensClaudeModelEstimates(t *testing.T) {
 	exec := NewCodexExecutor(&config.Config{})
+	// Expected counts include our fork's +7 responseProtocolOverhead.
 	for _, tc := range []struct {
 		model string
 		want  int64
 	}{
-		{"gpt-6.2-sol", 16},
-		{"gpt-6-astra", 16},
-		{"gpt-6", 16},
-		{"gpt-5.6-sol", 16},
-		{"gpt-4.1", 16},
-		{"gpt-4o", 16},
-		{"gpt-4", 24},
-		{"gpt-60", 24},
+		{"gpt-6.2-sol", 23},
+		{"gpt-6-astra", 23},
+		{"gpt-6", 23},
+		{"gpt-5.6-sol", 23},
+		{"gpt-4.1", 23},
+		{"gpt-4o", 23},
+		{"gpt-4", 31},
+		{"gpt-60", 31},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
 			resp, errCount := exec.CountTokens(t.Context(), nil, cliproxyexecutor.Request{
