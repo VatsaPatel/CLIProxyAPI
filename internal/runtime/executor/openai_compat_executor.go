@@ -189,6 +189,7 @@ func (e *OpenAICompatExecutor) executeWithCredentials(ctx context.Context, auth 
 	}
 	if helps.IsCopilotGeminiTarget(baseURL, baseModel) {
 		helps.NormalizeCopilotGeminiToolSchemasDoc(doc)
+		helps.NormalizeCopilotGeminiFilePartsDoc(doc)
 	}
 	url := strings.TrimSuffix(baseURL, "/") + endpoint
 	helps.ApplyPayloadConfigWithRequestDoc(e.cfg, baseModel, to.String(), from.String(), "", doc, originalTranslated, requestedModel, requestPath, opts.Headers)
@@ -440,6 +441,7 @@ func (e *OpenAICompatExecutor) executeStreamWithCredentials(ctx context.Context,
 
 	if helps.IsCopilotGeminiTarget(baseURL, baseModel) {
 		helps.NormalizeCopilotGeminiToolSchemasDoc(doc)
+		helps.NormalizeCopilotGeminiFilePartsDoc(doc)
 	}
 	url := strings.TrimSuffix(baseURL, "/") + "/chat/completions"
 	helps.ApplyPayloadConfigWithRequestDoc(e.cfg, baseModel, to.String(), from.String(), "", doc, originalTranslated, requestedModel, requestPath, opts.Headers)
