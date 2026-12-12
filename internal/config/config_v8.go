@@ -404,10 +404,13 @@ func isAllowedV8GroupField(provider, field string) bool {
 	if sharedKeyFields[field] {
 		return true
 	}
-	if provider == "codex" && (field == "stateful-responses" || field == "disable-image-generation") {
+	if provider == "vertex" && field == "stream-function-call-arguments" {
 		return true
 	}
-	return (provider == "gemini" || provider == "interactions") && field == "allow-vertex-signatures"
+	if (provider == "gemini" || provider == "interactions") && field == "allow-vertex-signatures" {
+		return true
+	}
+	return provider == "codex" && (field == "stateful-responses" || field == "disable-image-generation")
 }
 
 func expandV8Groups(groups *yaml.Node, provider string) (*yaml.Node, error) {
