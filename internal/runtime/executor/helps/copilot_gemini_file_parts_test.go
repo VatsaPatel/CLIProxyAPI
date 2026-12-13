@@ -44,3 +44,37 @@ func TestNormalizeCopilotGeminiFileParts(t *testing.T) {
 		t.Fatal("string content must stay unchanged")
 	}
 }
+
+// Copilot's Gemini cannot see images inside tool messages, so they move to one user message
+// after the run of tool messages, keeping tool messages right after their tool calls.
+func TestRelayCopilotGeminiToolImages(t *testing.T) {
+	doc := ojson.NewDocString(`{"messages":[
+		{"role":"user","content":"look"},
+		{"role":"assistant","content":"","tool_calls":[{"id":"a"},{"id":"b"}]},
+		{"role":"tool","tool_call_id":"a","content":[{"type":"text","text":"Read image A"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]},
+		{"role":"tool","tool_call_id":"b","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,BBBB"}}]},
+		{"role":"assistant","content":"done"}
+	]}`)
+	RelayCopilotGeminiToolImagesDoc(doc)
+
+	msgs := doc.Get("messages").Array()
+	roles := make([]string, len(msgs))
+	for i, m := range msgs {
+		roles[i] = m.Get("role").String()
+	}
+	if strings.Join(roles, ",") != "user,assistant,tool,tool,user,assistant" {
+		t.Fatalf("roles = %v", roles)
+	}
+	for _, i := range []int{2, 3} {
+		if strings.Contains(msgs[i].Get("content").Raw, "image_url") {
+			t.Fatalf("tool message %d still has an image: %s", i, msgs[i].Raw)
+		}
+	}
+	if msgs[2].Get("content.0.text").String() != "Read image A" {
+		t.Fatalf("tool text must stay: %s", msgs[2].Raw)
+	}
+	relay := msgs[4].Get("content").Array()
+	if len(relay) != 3 || relay[1].Get("image_url.url").String() != "data:image/png;base64,AAAA" || relay[2].Get("image_url.url").String() != "data:image/png;base64,BBBB" {
+		t.Fatalf("relayed images wrong: %s", msgs[4].Raw)
+	}
+}

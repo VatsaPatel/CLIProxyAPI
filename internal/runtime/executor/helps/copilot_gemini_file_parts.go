@@ -35,6 +35,61 @@ var copilotGeminiFilePartCache = struct {
 	text  map[string]string
 }{text: map[string]string{}}
 
+// RelayCopilotGeminiToolImagesDoc moves images out of tool messages into a user message right
+// after the run of tool messages. Copilot's Gemini cannot see an image inside a tool message (it
+// reports a blank image) and seems to count it as text, so a few page images there push the
+// request over the limit and fail with 400 "invalid request body". The same images in a user
+// message are read correctly (verified 2026-12-13 with Pi reading four CV page images).
+func RelayCopilotGeminiToolImagesDoc(doc *ojson.Doc) {
+	messages := doc.Get("messages").Array()
+	out := make([]string, 0, len(messages)+2)
+	var pending []string
+	changed := false
+	flush := func() {
+		if len(pending) == 0 {
+			return
+		}
+		parts := append([]string{textPartJSON("Images returned by the preceding tool call(s), in order:")}, pending...)
+		out = append(out, `{"role":"user","content":[`+strings.Join(parts, ",")+`]}`)
+		pending = nil
+	}
+	for _, message := range messages {
+		if message.Get("role").String() != "tool" {
+			flush()
+			out = append(out, message.Raw)
+			continue
+		}
+		content := message.Get("content")
+		if !content.IsArray() {
+			out = append(out, message.Raw)
+			continue
+		}
+		var kept []string
+		moved := 0
+		for _, part := range content.Array() {
+			if part.Get("type").String() == "image_url" {
+				pending = append(pending, part.Raw)
+				moved++
+				continue
+			}
+			kept = append(kept, part.Raw)
+		}
+		if moved == 0 {
+			out = append(out, message.Raw)
+			continue
+		}
+		changed = true
+		kept = append(kept, textPartJSON(fmt.Sprintf("[%d image(s) from this tool result follow in the next user message.]", moved)))
+		m := ojson.NewDocString(message.Raw)
+		_ = m.SetRaw("content", "["+strings.Join(kept, ",")+"]")
+		out = append(out, m.String())
+	}
+	flush()
+	if changed {
+		_ = doc.SetRaw("messages", "["+strings.Join(out, ",")+"]")
+	}
+}
+
 // NormalizeCopilotGeminiFilePartsDoc rewrites every non-text, non-image_url content part in Chat
 // messages into a text part, in place.
 func NormalizeCopilotGeminiFilePartsDoc(doc *ojson.Doc) {
