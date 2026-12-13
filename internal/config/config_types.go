@@ -1227,6 +1227,9 @@ type CodexKey struct {
 	// StatefulResponses enables stored Responses API chaining for this credential.
 	StatefulResponses bool `yaml:"stateful-responses,omitempty" json:"stateful-responses,omitempty"`
 
+	// HTTPToWebsockets routes non-websocket (HTTP) downstream requests through the Codex upstream websocket transport.
+	HTTPToWebsockets bool `yaml:"http-to-websockets,omitempty" json:"http-to-websockets,omitempty"`
+
 	// AlphaSearch allows this Codex API key to serve the Alpha Search endpoint.
 	AlphaSearch bool `yaml:"alpha-search,omitempty" json:"alpha-search,omitempty"`
 
@@ -1483,6 +1486,11 @@ type OpenAICompatibility struct {
 
 	// RequestScopedErrors configures custom classification rules for upstream errors.
 	RequestScopedErrors []RequestScopedErrorRule `yaml:"request-scoped-errors,omitempty" json:"request-scoped-errors,omitempty"`
+}
+
+// CompatibilityIdentity returns the fields used to select a provider group.
+func (c OpenAICompatibility) CompatibilityIdentity() (string, string, bool) {
+	return c.Name, c.BaseURL, c.Disabled
 }
 
 // OpenAICompatibilityAPIKey represents an API key configuration with optional proxy setting.
