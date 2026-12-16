@@ -47,3 +47,24 @@ func TestGeminiToolCallSignaturesRoundTripThroughClaudeHistory(t *testing.T) {
 		t.Fatalf("replayed reasoning_opaque = %q, want SIG-COPILOT", got)
 	}
 }
+
+func TestGeminiReasoningOpaqueOmitsPlaceholderAndEnablesParallelToolCalls(t *testing.T) {
+	state := &openAIReasoningState{}
+	state.opaque.WriteString("SIG-COPILOT")
+	data := state.redactedThinkingData()
+	req := `{"model":"gemini-4-neon","max_tokens":100,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"tools":[{"name":"Bash","description":"run","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":"run"},{"role":"assistant","content":[{"type":"tool_use","id":"call_1","name":"Bash","input":{"command":"ls"}},{"type":"redacted_thinking","data":"` + data + `"}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"ok"}]}]}`
+	out, err := ConvertClaudeRequestToOpenAIWithCompat("gemini-4-neon", []byte(req), true)
+	if err != nil {
+		t.Fatalf("convert: %v", err)
+	}
+	assistant := ojson.GetBytes(out, "messages.1")
+	if assistant.Get("reasoning_opaque").String() != "SIG-COPILOT" {
+		t.Fatalf("expected reasoning_opaque=SIG-COPILOT, got %s", assistant.Raw)
+	}
+	if assistant.Get("reasoning_content").Exists() {
+		t.Fatalf("expected no placeholder reasoning_content when reasoning_opaque is present, got %s", assistant.Raw)
+	}
+	if !ojson.GetBytes(out, "parallel_tool_calls").Bool() {
+		t.Fatalf("expected parallel_tool_calls=true when tools present and parallel not disabled, got %s", string(out))
+	}
+}

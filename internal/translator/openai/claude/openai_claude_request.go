@@ -360,7 +360,7 @@ func convertClaudeRequestToOpenAI(modelName string, inputRawJSON []byte, stream,
 						// Add reasoning_content if present
 						if hasReasoning {
 							_ = msgDoc.Set("reasoning_content", reasoningContent)
-						} else if hasToolCalls && preserveThinkingBlocks && reasoningActive {
+						} else if hasToolCalls && preserveThinkingBlocks && reasoningActive && len(reasoningState) == 0 {
 							// Assistant turn with tool_calls but no replayable thinking text.
 							// Compat thinking upstreams (DeepSeek, Moonshot/Kimi) require
 							// reasoning_content to be present on such messages when reasoning is active.
@@ -473,6 +473,9 @@ func convertClaudeRequestToOpenAI(modelName string, inputRawJSON []byte, stream,
 		if disableParallel := toolChoice.Get("disable_parallel_tool_use"); disableParallel.Type == ojson.True {
 			_ = outDoc.Set("parallel_tool_calls", false)
 		}
+	}
+	if len(toolItems) > 0 && !outDoc.Get("parallel_tool_calls").Exists() {
+		_ = outDoc.Set("parallel_tool_calls", true)
 	}
 
 	// Handle user parameter (for tracking)
