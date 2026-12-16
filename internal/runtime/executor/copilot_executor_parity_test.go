@@ -55,6 +55,9 @@ func TestCopilotCLIFirstTurnGolden(t *testing.T) {
 					_ = src.Set("tools", []any{fn})
 				}
 				expected := ojson.NewDoc(captures[tc.model])
+				if from == tr.FormatClaude && tc.endpoint == copilot.Chat {
+					_ = expected.Set("parallel_tool_calls", true)
+				}
 				check := func(stream bool) {
 					t.Helper()
 					p, err := e.prepare(context.Background(), a, x.Request{Model: tc.model, Payload: src.Bytes()}, opts, stream, false)
@@ -80,6 +83,7 @@ func TestCopilotCLIFirstTurnGolden(t *testing.T) {
 				} else {
 					_ = expected.Delete("tools")
 					_ = expected.Delete("tool_choice")
+					_ = expected.Delete("parallel_tool_calls")
 				}
 				check(true)
 				// The CLI keeps the Haiku upstream streaming even for a buffered SDK session.
