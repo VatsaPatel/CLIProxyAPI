@@ -87,9 +87,18 @@ func ValidateConfig(config ThinkingConfig, modelInfo *registry.ModelInfo, fromFo
 	if config.Mode == ModeLevel {
 		normalizedLevel := ThinkingLevel(strings.ToLower(strings.TrimSpace(string(config.Level))))
 		// Codex sends Persistent as "disabled" on the wire, not as a ranked level or ModeNone.
-		if normalizedLevel == "disabled" && !fromSuffix && isResponsesFormat(fromFormat) && toFormat == "codex" && HasLevel(support.Modes, "persistent") {
-			config.Level = normalizedLevel
-			return &config, nil
+		if normalizedLevel == "disabled" && !fromSuffix && isResponsesFormat(fromFormat) && toFormat == "codex" {
+			if HasLevel(support.Modes, "persistent") {
+				config.Level = normalizedLevel
+				return &config, nil
+			}
+			// The model has Persistent but this upstream (GitHub Copilot) does not, and would run "disabled"
+			// with no reasoning. Codex still drives its own deadline and follow-through, so send real effort.
+			if native := registry.LookupStaticModelInfo(model); native != nil && native.Thinking != nil &&
+				HasLevel(native.Thinking.Modes, "persistent") && HasLevel(support.Levels, "xhigh") {
+				config.Level = "xhigh"
+				return &config, nil
+			}
 		}
 		if !userDefined || normalizedLevel == LevelNone || normalizedLevel == LevelAuto {
 			config.Level = normalizedLevel

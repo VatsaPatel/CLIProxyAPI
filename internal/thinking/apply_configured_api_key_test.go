@@ -287,6 +287,18 @@ func TestCodexPersistentWireEffort(t *testing.T) {
 	}
 }
 
+func TestCodexPersistentFallsBackToRealEffortWithoutNativeSupport(t *testing.T) {
+	body := []byte(`{"reasoning":{"effort":"disabled"}}`)
+	info := &registry.ModelInfo{ID: "gpt-6.3-astra", Type: "codex", Thinking: &registry.ThinkingSupport{Levels: []string{"medium", "xhigh", "max"}}}
+	out, err := thinking.ApplyThinkingWithModelInfo(body, body, "gpt-6.3-astra", "openai-response", "codex", "codex", info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ojson.GetBytes(out, "reasoning.effort").String(); got != "xhigh" {
+		t.Fatalf("got %q, want xhigh: %s", got, out)
+	}
+}
+
 func TestApplyConfigurationUpdateCrossProtocol(t *testing.T) {
 	const source = `{"reasoning":{"effort":"xhigh","summary":"auto"},"input":[{"type":"configuration_update","reasoning":{"effort":"low"}},{"role":"user","content":"ok"},{"type":"configuration_update","reasoning":{"effort":"high"}}]}`
 	tests := []struct {
