@@ -4892,6 +4892,7 @@ func isTransientTransportMessage(message string) bool {
 		strings.Contains(lower, "connection aborted"),
 		strings.Contains(lower, "use of closed network connection"),
 		strings.Contains(lower, "unexpected eof"),
+		strings.Contains(lower, "stream error: stream id ") && strings.Contains(lower, "; cancel; received from peer"),
 		isHTTP2ClosedConnectionMessage(lower):
 		return true
 	default:

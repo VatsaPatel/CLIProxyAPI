@@ -272,7 +272,7 @@ func TestExecuteRetriesPreHTTPTransportFailureWithoutCooling(t *testing.T) {
 	assertNoCooldown(t, manager, authID, model)
 }
 
-func TestManager_HTTP2ClosedConnectionRespectsRequestRetry(t *testing.T) {
+func TestManager_HTTP2DisconnectRespectsRequestRetry(t *testing.T) {
 	previous := quotaCooldownDisabled.Load()
 	quotaCooldownDisabled.Store(false)
 	t.Cleanup(func() { quotaCooldownDisabled.Store(previous) })
@@ -280,6 +280,7 @@ func TestManager_HTTP2ClosedConnectionRespectsRequestRetry(t *testing.T) {
 	for _, message := range []string{
 		"http2: client connection force closed via ClientConn.Close",
 		"http2: client conn is closed",
+		`Post "https://example.com/v1/messages": stream error: stream ID 243; CANCEL; received from peer`,
 	} {
 		for _, kind := range []string{"execute", "stream", "count"} {
 			for _, retries := range []int{0, 1} {
