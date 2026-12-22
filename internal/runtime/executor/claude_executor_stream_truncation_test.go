@@ -86,6 +86,9 @@ func TestClaudeExecutorStreamTruncationReportsError(t *testing.T) {
 	if chunkErr == nil {
 		t.Fatalf("expected a truncation error chunk when upstream closes before message_stop, got none (sawMessageStop=%v)", sawMessageStop)
 	}
+	if trunc, ok := chunkErr.(cliproxyexecutor.StreamTruncatedError); !ok || !trunc.IsStreamTruncated() {
+		t.Fatalf("missing truncation marker on %T: %v", chunkErr, chunkErr)
+	}
 	if !strings.Contains(chunkErr.Error(), "message_stop") {
 		t.Errorf("truncation error = %q, want it to mention message_stop", chunkErr.Error())
 	}
@@ -161,6 +164,9 @@ func TestClaudeExecutorTranslatedStreamTruncationReportsError(t *testing.T) {
 
 	if chunkErr == nil {
 		t.Fatal("expected a truncation error chunk on translated path when upstream closes before message_stop, got none")
+	}
+	if trunc, ok := chunkErr.(cliproxyexecutor.StreamTruncatedError); !ok || !trunc.IsStreamTruncated() {
+		t.Fatalf("missing truncation marker on %T: %v", chunkErr, chunkErr)
 	}
 	if !strings.Contains(chunkErr.Error(), "message_stop") {
 		t.Errorf("truncation error = %q, want it to mention message_stop", chunkErr.Error())
