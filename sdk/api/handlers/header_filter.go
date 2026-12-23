@@ -46,9 +46,13 @@ var cpaReservedResponseHeaders = map[string]struct{}{
 	"X-Cpa-Trace-Id":                   {},
 }
 
+// localResponseHeaders reach the client even when passthrough-headers is off.
 var localResponseHeaders = map[string]struct{}{
 	"X-Cliproxy-Previous-Response-Id": {},
 	"X-Cliproxy-Response-State":       {},
+	// Sent by upstream when usage already covers past reasoning. Without it Codex adds
+	// its own estimate of those tokens on top and compacts the conversation too early.
+	"X-Reasoning-Included": {},
 }
 
 // IsCPAReservedResponseHeader reports whether a downstream response header is managed by CPA.

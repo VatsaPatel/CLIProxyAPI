@@ -1,8 +1,14 @@
 package handlers
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"testing"
+
+	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
+	coreexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
+	sdkconfig "github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
 )
 
 func TestFilterUpstreamHeaders_RemovesConnectionScopedHeaders(t *testing.T) {
@@ -87,5 +93,62 @@ func TestDownstreamHeadersAfterInterceptorsPreservesLocalHeaders(t *testing.T) {
 	}
 	if got.Get("X-CLIProxy-Previous-Response-ID") != "resp-1" {
 		t.Fatalf("previous response ID = %q", got.Get("X-CLIProxy-Previous-Response-ID"))
+	}
+}
+
+func TestReasoningIncludedHeaderForwardedOnlyWhenUpstreamSentIt(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, sent := range []bool{false, true} {
+			t.Run(fmt.Sprintf("stream=%t/sent=%t", stream, sent), func(t *testing.T) {
+				upstream := http.Header{"X-Upstream-Other": []string{"hidden"}}
+				if sent {
+					upstream.Set("x-reasoning-included", "true")
+				}
+				executor := &interceptorCaptureExecutor{
+					execute: func(context.Context, *coreauth.Auth, coreexecutor.Request, coreexecutor.Options) (coreexecutor.Response, error) {
+						return coreexecutor.Response{Payload: []byte(`{}`), Headers: upstream}, nil
+					},
+					stream: func(context.Context, *coreauth.Auth, coreexecutor.Request, coreexecutor.Options) (*coreexecutor.StreamResult, error) {
+						chunks := make(chan coreexecutor.StreamChunk, 1)
+						chunks <- coreexecutor.StreamChunk{Payload: []byte("payload")}
+						close(chunks)
+						return &coreexecutor.StreamResult{Headers: upstream, Chunks: chunks}, nil
+					},
+				}
+				model := fmt.Sprintf("reasoning-included-%t-%t", stream, sent)
+				handler := newInterceptorHandler(t, model, executor, &sdkconfig.SDKConfig{})
+				body := []byte(fmt.Sprintf(`{"model":%q}`, model))
+
+				var got http.Header
+				if stream {
+					data, headers, errs := handler.ExecuteStreamWithAuthManager(context.Background(), "openai-response", model, body, "")
+					for range data {
+					}
+					for msg := range errs {
+						if msg != nil {
+							t.Fatalf("unexpected stream error: %+v", msg)
+						}
+					}
+					got = headers
+				} else {
+					_, headers, msg := handler.ExecuteWithAuthManager(context.Background(), "openai-response", model, body, "")
+					if msg != nil {
+						t.Fatalf("unexpected error: %+v", msg)
+					}
+					got = headers
+				}
+
+				want := ""
+				if sent {
+					want = "true"
+				}
+				if value := got.Get("X-Reasoning-Included"); value != want {
+					t.Fatalf("X-Reasoning-Included = %q, want %q", value, want)
+				}
+				if value := got.Get("X-Upstream-Other"); value != "" {
+					t.Fatalf("X-Upstream-Other leaked: %q", value)
+				}
+			})
+		}
 	}
 }
