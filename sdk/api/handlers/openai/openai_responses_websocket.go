@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -560,7 +561,13 @@ func (h *OpenAIResponsesAPIHandler) authenticateResponsesWebsocketTurn(c *gin.Co
 func (h *OpenAIResponsesAPIHandler) ResponsesWebsocket(c *gin.Context) {
 	upgrader := responsesWebsocketUpgrader
 	upgrader.EnableCompression = responsesWebsocketCompressionEnabled.Load()
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, websocketUpgradeHeaders(c.Request))
+	upgradeHeaders := websocketUpgradeHeaders(c.Request)
+	if h.copilotWebsocketEnabled() {
+		// Copilot sends this on its own handshake, but ours completes before the upstream is dialled.
+		// Without it Codex counts past reasoning twice and compacts the conversation too early.
+		upgradeHeaders.Set("X-Reasoning-Included", "true")
+	}
+	conn, err := upgrader.Upgrade(c.Writer, c.Request, upgradeHeaders)
 	if err != nil {
 		return
 	}
@@ -1631,6 +1638,27 @@ func websocketUpgradeHeaders(req *http.Request) http.Header {
 		headers.Set(wsTurnStateHeader, turnState)
 	}
 	return headers
+}
+
+// copilotWebsocketEnabled reports whether a GitHub Copilot credential serves Codex over websockets.
+func (h *OpenAIResponsesAPIHandler) copilotWebsocketEnabled() bool {
+	if h == nil || h.BaseAPIHandler == nil || h.AuthManager == nil {
+		return false
+	}
+	for _, auth := range h.AuthManager.List() {
+		if auth == nil || auth.Disabled || !strings.EqualFold(strings.TrimSpace(auth.Provider), "codex") || !coreauth.AuthWebsocketsEnabled(auth) {
+			continue
+		}
+		base, err := url.Parse(strings.TrimSpace(auth.Attributes["base_url"]))
+		if err != nil {
+			continue
+		}
+		host := strings.ToLower(base.Hostname())
+		if host == "githubcopilot.com" || strings.HasSuffix(host, ".githubcopilot.com") {
+			return true
+		}
+	}
+	return false
 }
 
 func responsesWebsocketPreviousResponseNotFoundError() *interfaces.ErrorMessage {
