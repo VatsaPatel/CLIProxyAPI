@@ -2210,6 +2210,15 @@ func (m *Manager) shouldRetryAfterErrorWithAttempted(ctx context.Context, opts c
 	}
 	wait, found := m.closestCooldownWaitWithAttemptedForRequest(ctx, providers, model, attempt, eligibility, pinnedAuthID, defaultRequestRetry, status, attempted, opts.Headers)
 	if found {
+		if wait <= 0 && maxWait > 0 && status == http.StatusTooManyRequests && m.attemptedWithoutCooling(attempted) {
+			// Cooling is off, so nothing else spaces these retries out. Back off this
+			// request alone; requests that are getting through keep going.
+			wait = uncooledRetryBackoff(attempt)
+			if hint := retryAfterFromError(err); hint != nil && *hint > wait {
+				wait = *hint
+			}
+			wait = min(wait, maxWait)
+		}
 		if wait > 0 && (maxWait <= 0 || wait > maxWait) {
 			return 0, false
 		}
@@ -2286,6 +2295,25 @@ func isRequestRetryRoundError(err error) bool {
 		return true
 	}
 	return isCredentialRetryRoundStatus(statusCodeFromError(err)) || isTransientTransportError(err)
+}
+
+// attemptedWithoutCooling reports whether a credential tried in the last round has cooling disabled.
+func (m *Manager) attemptedWithoutCooling(attempted map[string]struct{}) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for id := range attempted {
+		if auth := m.auths[id]; auth != nil && m.cooldownDisabledForAuth(auth) {
+			return true
+		}
+	}
+	return false
+}
+
+// uncooledRetryBackoff spaces 429 retries of one request when cooling is disabled:
+// 1, 2, 4, then 8 seconds, each spread by half either way so a swarm does not retry in step.
+func uncooledRetryBackoff(attempt int) time.Duration {
+	base := time.Second << min(max(attempt, 0), 3)
+	return base/2 + rand.N(base)
 }
 
 // cooldownWaitJitterCap bounds the random jitter added to cooldown waits so a
