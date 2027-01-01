@@ -6,7 +6,7 @@ English | [中文](README_CN.md) | [日本語](README_JA.md)
 > This is the [`VatsaPatel/CLIProxyAPI`](https://github.com/VatsaPatel/CLIProxyAPI) custom fork. The maintained branch is [`custom`](https://github.com/VatsaPatel/CLIProxyAPI/tree/custom); the original project is [`router-for-me/CLIProxyAPI`](https://github.com/router-for-me/CLIProxyAPI). Upstream binaries and images do not contain this fork's changes. See [Custom fork operations](#custom-fork-operations) below.
 
 > [!WARNING]
-> CLIProxyAPI plans to retire the built-in Management API endpoints under `/v0/management` on **January 1, 2027 at 00:00 UTC**. Please migrate calls to these endpoints to `/v8/management` before then. **Plugin-defined management endpoints and plugin resource paths are unaffected.**
+> CLIProxyAPI retired the built-in `/v0/management` endpoints on **January 1, 2027 at 00:00 UTC**. Use [`/v8/management`](docs/management-api-v8.md) for built-in operations. Plugin management and resource paths remain available.
 
 If you want to use CLIProxyAPI on your desktop, we recommend our [EasyCLIProxyAPI](https://github.com/router-for-me/EasyCLIProxyAPI) desktop client. It provides a graphical configuration UI, automatic updates, system tray integration, and one-click start/stop for the CLIProxyAPI service.
 
@@ -273,7 +273,7 @@ Claude model aliases replace dots with hyphens for Claude Code compatibility: fo
 
 ## Management API
 
-see [MANAGEMENT_API.md](https://help.router-for.me/management/api)
+See the [v8 Management API reference](docs/management-api-v8.md).
 
 ## Usage Statistics
 
