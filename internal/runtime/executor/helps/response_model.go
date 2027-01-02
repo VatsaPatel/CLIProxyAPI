@@ -316,8 +316,9 @@ func IsModelSubstituted(requested, served string) bool {
 		return false
 	}
 
-	cleanReq := stripModelProviderPrefix(requestedModel)
-	cleanSrv := stripModelProviderPrefix(servedModel)
+	// GitHub Copilot requests "claude-opus-5.6" and answers "claude-opus-5-6".
+	cleanReq := strings.ReplaceAll(stripModelProviderPrefix(requestedModel), ".", "-")
+	cleanSrv := strings.ReplaceAll(stripModelProviderPrefix(servedModel), ".", "-")
 	if cleanReq == cleanSrv {
 		return false
 	}
